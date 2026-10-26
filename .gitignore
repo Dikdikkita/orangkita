@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Secrets and environment files
+.env
+.env.*
+!.env.example
+
+# WhatsApp authentication/session
+auth_info/
+auth_info_baileys/
+session/
+sessions/
+.wwebjs_auth/
+.wwebjs_cache/
+
+# Logs and temporary files
+*.log
+logs/
+*.tmp
+.DS_Store
