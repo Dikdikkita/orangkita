@@ -1,4 +1,6 @@
 
+import 'dotenv/config';
+
 import makeWASocket, {
   useMultiFileAuthState,
   DisconnectReason,
@@ -7,15 +9,55 @@ import makeWASocket, {
 
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
-import WebP from 'node-webpmux';
 
-const PYTHON_URL = 'http://127.0.0.1:8765/process';
-const AUTH_DIR = './auth_info';
+import { imageSticker, textSticker } from './lib/sticker.js';
+
+// ---------------------------------------------------------------------------
+// Konfigurasi (baca dari .env atau gunakan default)
+// ---------------------------------------------------------------------------
+
+const AUTH_DIR = process.env.AUTH_DIR ?? './auth_info';
 const MAX_INPUT_SIZE = 10 * 1024 * 1024;
-const STICKER_PACK = 'OrangKita';
-const STICKER_AUTHOR = '@dika.kita.bot';
+
+const RATE_LIMIT_WINDOW_MS = Number(process.env.RATE_LIMIT_WINDOW_MS ?? 5000);
+const RATE_LIMIT_MAX = Number(process.env.RATE_LIMIT_MAX ?? 3);
+
+// ---------------------------------------------------------------------------
+// Rate limiter sederhana berbasis Map (per JID)
+// ---------------------------------------------------------------------------
+
+/** @type {Map<string, number[]>} */
+const rateLimitMap = new Map();
+
+/**
+ * Kembalikan true jika JID masih diizinkan dalam window waktu ini.
+ * Timestamps lama dibersihkan secara otomatis.
+ */
+function isAllowed(jid) {
+  const now = Date.now();
+  const timestamps = (rateLimitMap.get(jid) ?? []).filter(
+    (t) => now - t < RATE_LIMIT_WINDOW_MS,
+  );
+
+  if (timestamps.length >= RATE_LIMIT_MAX) {
+    rateLimitMap.set(jid, timestamps);
+    return false;
+  }
+
+  timestamps.push(now);
+  rateLimitMap.set(jid, timestamps);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Logger & konstan
+// ---------------------------------------------------------------------------
 
 const logger = pino({ level: 'silent' });
+
+// ---------------------------------------------------------------------------
+// Helper — bongkar pesan bersarang (ephemeral, view-once, dll)
+// ---------------------------------------------------------------------------
 
 function unwrapMessage(message) {
   let content = message;
@@ -51,85 +93,56 @@ function getContext(content) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Download gambar dari pesan WhatsApp (dengan retry)
+// ---------------------------------------------------------------------------
+
+const MAX_RETRIES = 3;
+
 async function downloadImage(message) {
-  const stream = await downloadContentFromMessage(message, 'image');
-  const chunks = [];
-  let total = 0;
+  let lastError;
 
-  for await (const chunk of stream) {
-    total += chunk.length;
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const stream = await downloadContentFromMessage(message, 'image');
+      const chunks = [];
+      let total = 0;
 
-    if (total > MAX_INPUT_SIZE) {
-      throw new Error('Gambar melebihi batas 10 MB.');
+      for await (const chunk of stream) {
+        total += chunk.length;
+
+        if (total > MAX_INPUT_SIZE) {
+          throw new Error('Gambar melebihi batas 10 MB.');
+        }
+
+        chunks.push(chunk);
+      }
+
+      if (total === 0) {
+        throw new Error('Gambar kosong atau gagal diunduh.');
+      }
+
+      return Buffer.concat(chunks);
+    } catch (error) {
+      lastError = error;
+
+      // Jangan retry jika error bukan masalah jaringan.
+      if (error.message.includes('melebihi batas') || error.message.includes('kosong')) {
+        throw error;
+      }
+
+      if (attempt < MAX_RETRIES) {
+        await new Promise((r) => setTimeout(r, 1000 * attempt));
+      }
     }
-
-    chunks.push(chunk);
   }
 
-  if (total === 0) {
-    throw new Error('Gambar kosong atau gagal diunduh.');
-  }
-
-  return Buffer.concat(chunks);
+  throw lastError;
 }
 
-
-function buildStickerExif() {
-  const metadata = {
-    'sticker-pack-id': 'com.dikakita.orangkita',
-    'sticker-pack-name': STICKER_PACK,
-    'sticker-pack-publisher': STICKER_AUTHOR,
-    emojis: [],
-  };
-
-  const jsonBuffer = Buffer.from(JSON.stringify(metadata), 'utf8');
-
-  // Header EXIF untuk metadata stiker WhatsApp.
-  const exifHeader = Buffer.from([
-    0x49, 0x49, 0x2a, 0x00,
-    0x08, 0x00, 0x00, 0x00,
-    0x01, 0x00,
-    0x41, 0x57,
-    0x07, 0x00,
-    0x00, 0x00,
-    0x00, 0x00,
-    0x16, 0x00, 0x00, 0x00,
-  ]);
-
-  exifHeader.writeUInt32LE(jsonBuffer.length, 14);
-
-  return Buffer.concat([exifHeader, jsonBuffer]);
-}
-
-async function callPython(payload) {
-  const response = await fetch(PYTHON_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(60000),
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error ?? 'Pemrosesan gambar gagal.');
-  }
-
-  if (!data.image) {
-    throw new Error('Server Python tidak mengembalikan gambar.');
-  }
-
-  const imageBuffer = Buffer.from(data.image, 'base64');
-
-  const sticker = new WebP.Image();
-  await sticker.load(imageBuffer);
-
-  // Berikan EXIF sebagai properti image sebelum disimpan.
-  sticker.exif = buildStickerExif();
-
-  return await sticker.save(null);
-}
-
+// ---------------------------------------------------------------------------
+// Handler pesan
+// ---------------------------------------------------------------------------
 
 async function handleMessage(sock, message) {
   if (!message.message || message.key.fromMe) return;
@@ -145,19 +158,20 @@ async function handleMessage(sock, message) {
 
   if (!text.startsWith('.')) return;
 
+  // --- .menu / .help ---
   if (lower === '.menu' || lower === '.help') {
     await sock.sendMessage(
       jid,
       {
         text: [
-          '🤖 *STIKERBOT PYTHON*',
+          '🤖 *ORANGKITA STIKERBOT*',
           '',
-          '• `.menu` — bantuan',
+          '• `.menu` — tampilkan bantuan ini',
           '• `.stiker` — gambar menjadi stiker',
-          '• `.stiker bulat` — sudut membulat',
-          '• `.stiker hitam` — efek hitam putih',
-          '• `.stiker balik` — membalik gambar',
-          '• `.brat TEKS` — stiker teks meme',
+          '• `.stiker bulat` — stiker sudut membulat',
+          '• `.stiker hitam` — stiker efek hitam putih',
+          '• `.stiker balik` — stiker di-mirror',
+          '• `.brat TEKS` — stiker teks gaya brat',
           '',
           'Kirim gambar dengan caption `.stiker`',
           'atau balas gambar dengan `.stiker`.',
@@ -168,18 +182,25 @@ async function handleMessage(sock, message) {
     return;
   }
 
+  // --- .brat ---
   if (lower.startsWith('.brat')) {
+    if (!isAllowed(jid)) {
+      await sock.sendMessage(
+        jid,
+        { text: '⏳ Terlalu banyak permintaan. Tunggu sebentar.' },
+        { quoted: message },
+      );
+      return;
+    }
+
     const memeText = text.slice(5).trim();
 
     try {
-      const sticker = await callPython({
-        action: 'text',
-        text: memeText,
-      });
+      const stickerBuffer = await textSticker(memeText);
 
       await sock.sendMessage(
         jid,
-        { sticker },
+        { sticker: stickerBuffer },
         { quoted: message },
       );
     } catch (error) {
@@ -193,7 +214,17 @@ async function handleMessage(sock, message) {
     return;
   }
 
+  // --- .stiker ---
   if (!lower.startsWith('.stiker')) return;
+
+  if (!isAllowed(jid)) {
+    await sock.sendMessage(
+      jid,
+      { text: '⏳ Terlalu banyak permintaan. Tunggu sebentar.' },
+      { quoted: message },
+    );
+    return;
+  }
 
   const effect = lower.split(/\s+/)[1] || 'normal';
   const allowed = ['normal', 'bulat', 'hitam', 'balik'];
@@ -201,7 +232,7 @@ async function handleMessage(sock, message) {
   if (!allowed.includes(effect)) {
     await sock.sendMessage(
       jid,
-      { text: 'Efek tidak dikenal. Ketik .menu untuk bantuan.' },
+      { text: 'Efek tidak dikenal. Ketik `.menu` untuk bantuan.' },
       { quoted: message },
     );
     return;
@@ -218,7 +249,7 @@ async function handleMessage(sock, message) {
     await sock.sendMessage(
       jid,
       {
-        text: 'Kirim gambar dengan caption .stiker atau balas gambar tersebut.',
+        text: 'Kirim gambar dengan caption `.stiker` atau balas gambar tersebut.',
       },
       { quoted: message },
     );
@@ -227,20 +258,15 @@ async function handleMessage(sock, message) {
 
   try {
     const input = await downloadImage(imageMessage);
-
-    const sticker = await callPython({
-      action: 'image',
-      image: input.toString('base64'),
-      effect,
-    });
+    const stickerBuffer = await imageSticker(input, effect);
 
     await sock.sendMessage(
       jid,
-      { sticker },
+      { sticker: stickerBuffer },
       { quoted: message },
     );
   } catch (error) {
-    console.error('Pemrosesan gagal:', error.stack || error);
+    console.error('Pemrosesan gagal:', error.stack ?? error);
 
     await sock.sendMessage(
       jid,
@@ -249,6 +275,10 @@ async function handleMessage(sock, message) {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Koneksi WhatsApp
+// ---------------------------------------------------------------------------
 
 let reconnectTimer;
 
@@ -266,12 +296,12 @@ async function startBot() {
 
   sock.ev.on('connection.update', ({ connection, qr, lastDisconnect }) => {
     if (qr) {
-      console.log('\nPindai QR ini melalui WhatsApp > Perangkat tertaut:');
+      console.log('\nPindai QR ini melalui WhatsApp › Perangkat tertaut:');
       qrcode.generate(qr, { small: true });
     }
 
     if (connection === 'open') {
-      console.log('StikerBot berhasil terhubung ke WhatsApp!');
+      console.log('✅ OrangKita StikerBot berhasil terhubung ke WhatsApp!');
     }
 
     if (connection === 'close') {
@@ -279,12 +309,12 @@ async function startBot() {
 
       if (status === DisconnectReason.loggedOut) {
         console.error(
-          'Sesi WhatsApp keluar. Tautkan perangkat kembali secara manual.',
+          '❌ Sesi WhatsApp keluar. Hapus folder auth_info/ lalu jalankan ulang.',
         );
         return;
       }
 
-      console.log('Koneksi terputus. Mencoba menghubungkan ulang...');
+      console.log('🔄 Koneksi terputus. Mencoba menghubungkan ulang...');
 
       clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(() => {
