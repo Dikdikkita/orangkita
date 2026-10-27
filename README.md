@@ -1,6 +1,6 @@
 # OrangKita StikerBot
 
-Bot WhatsApp stiker berbasis Node.js menggunakan [Baileys](https://github.com/WhiskeySockets/Baileys). Seluruh pemrosesan gambar dan teks dilakukan langsung di Node.js tanpa ketergantungan eksternal tambahan.
+Bot WhatsApp berbasis Node.js dengan [Baileys](https://github.com/WhiskeySockets/Baileys): membuat stiker dari gambar, stiker teks gaya brat, dan menjawab pertanyaan lewat **Ambatron**, AI sarkastis yang ditenagai [Groq](https://groq.com). Seluruh pemrosesan gambar dan teks dilakukan langsung di Node.js.
 
 ---
 
@@ -14,15 +14,19 @@ Bot WhatsApp stiker berbasis Node.js menggunakan [Baileys](https://github.com/Wh
 | `.stiker hitam` | Stiker efek hitam putih |
 | `.stiker balik` | Stiker di-mirror horizontal |
 | `.brat TEKS` | Stiker teks gaya brat (teks besar di atas latar putih) |
+| `.ai PERTANYAAN` | Tanya Ambatron (maks. 1000 karakter) |
 
 > **Cara pakai `.stiker`:** Kirim gambar dengan caption `.stiker`, atau balas pesan yang berisi gambar dengan `.stiker`.
+>
+> Perintah harus berupa satu kata utuh: `.airport` atau `.bratwurst` **tidak** memicu `.ai` / `.brat`.
 
 ---
 
 ## Prasyarat
 
-- [Node.js](https://nodejs.org/) v18 atau lebih baru
+- [Node.js](https://nodejs.org/) **v20 atau lebih baru** (dibutuhkan Baileys 7)
 - `npm`
+- API key Groq untuk fitur `.ai`
 
 ---
 
@@ -36,9 +40,8 @@ cd orangkita
 # 2. Instal dependensi
 npm install
 
-# 3. Salin konfigurasi
+# 3. Salin konfigurasi lalu isi GROQ_API_KEY
 cp .env.example .env
-# Edit .env jika perlu mengubah nama stiker pack, author, dsb.
 ```
 
 ---
@@ -46,12 +49,14 @@ cp .env.example .env
 ## Menjalankan Bot
 
 ```bash
-node index.js
+npm start
 ```
 
 Saat pertama kali dijalankan, QR code akan muncul di terminal. Pindai menggunakan **WhatsApp › Perangkat Tertaut** di ponsel kamu.
 
-Sesi akan disimpan di folder `auth_info/` sehingga kamu tidak perlu scan ulang setiap kali bot dijalankan.
+Sesi disimpan di folder `auth_info/` sehingga tidak perlu scan ulang. Untuk produksi, jalankan di bawah process manager (mis. `pm2`) agar otomatis hidup kembali.
+
+Perilaku koneksi: bot menyambung ulang otomatis dengan jeda bertahap (3s, 6s, … maks. 30s). Proses berhenti dengan kode 1 hanya jika sesi **keluar** (logged out) atau **digantikan** instans lain; keduanya perlu tindakan manual.
 
 ---
 
@@ -60,10 +65,21 @@ Sesi akan disimpan di folder `auth_info/` sehingga kamu tidak perlu scan ulang s
 | Variabel | Default | Keterangan |
 |---|---|---|
 | `AUTH_DIR` | `./auth_info` | Folder penyimpanan sesi WhatsApp |
+| `LOG_LEVEL` | `warn` | Level log Baileys/pino |
 | `STICKER_PACK` | `OrangKita` | Nama pack stiker |
 | `STICKER_AUTHOR` | `@dika.kita.bot` | Nama author stiker |
-| `RATE_LIMIT_MAX` | `3` | Maks permintaan per pengguna per window |
-| `RATE_LIMIT_WINDOW_MS` | `5000` | Durasi window rate limit (ms) |
+| `BRAT_FONT_PATH` | — | Font untuk `.brat` (isi jika server tak punya font sistem) |
+| `RATE_LIMIT_MAX` | `3` | Maks perintah per pengirim per window |
+| `RATE_LIMIT_WINDOW_MS` | `5000` | Durasi window rate limit umum (ms) |
+| `AI_RATE_LIMIT_MAX` | `2` | Maks `.ai` per pengirim per window |
+| `AI_RATE_LIMIT_WINDOW_MS` | `30000` | Durasi window rate limit `.ai` (ms) |
+| `ALLOW_GROUPS` | `true` | `false` = abaikan semua grup |
+| `ALLOWED_CHATS` | — | Daftar JID (pisahkan koma); kosong = semua chat |
+| `GROQ_API_KEY` | — | API key Groq (wajib untuk `.ai`) |
+| `GROQ_MODEL` | `openai/gpt-oss-20b` | Model Groq (cek [daftar model](https://console.groq.com/docs/models); bot memperingatkan di log saat start jika model tidak tersedia) |
+| `AI_TIMEOUT_MS` | `20000` | Batas waktu satu panggilan Groq (ms) |
+
+Rate limit dihitung **per pengirim** (di grup: per anggota, bukan per grup).
 
 ---
 
@@ -71,13 +87,28 @@ Sesi akan disimpan di folder `auth_info/` sehingga kamu tidak perlu scan ulang s
 
 ```
 orangkita/
-├── index.js          # Entry point — koneksi WhatsApp & handler pesan
+├── index.js            # Entry point — koneksi WhatsApp & reconnect
 ├── lib/
-│   └── sticker.js    # Pemrosesan gambar & teks (sharp + @napi-rs/canvas)
-├── .env.example      # Template konfigurasi
+│   ├── handler.js      # Parsing perintah, rate limit, balasan
+│   ├── ai.js           # Klien Groq: retry, timeout, circuit breaker
+│   ├── persona.js      # Persona Ambatron & pemformat jawaban
+│   ├── sticker.js      # Pemrosesan gambar & teks (sharp + @napi-rs/canvas)
+│   └── util.js         # UserError, rate limiter, semaphore, parseCommand
+├── test/bot.test.js    # Tes otomatis (npm test)
+├── .env.example        # Template konfigurasi
 ├── package.json
-└── auth_info/        # Sesi WhatsApp (di-generate saat login, tidak di-commit)
+└── auth_info/          # Sesi WhatsApp (di-generate saat login, tidak di-commit)
 ```
+
+---
+
+## Pengujian
+
+```bash
+npm test
+```
+
+Tes berjalan tanpa koneksi WhatsApp maupun API key asli (Groq di-mock).
 
 ---
 
@@ -99,5 +130,7 @@ Hapus folder `auth_info/` lalu jalankan ulang bot untuk scan QR baru:
 
 ```bash
 rm -rf auth_info/
-node index.js
+npm start
 ```
+
+> Baileys adalah library tidak resmi; selalu ada risiko nomor dibatasi WhatsApp, terutama jika dipakai untuk spam. Gunakan nomor yang siap dikorbankan.
