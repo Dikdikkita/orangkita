@@ -82,7 +82,6 @@ Perilaku koneksi: bot menyambung ulang otomatis dengan jeda bertahap (3s, 6s, â€
 | `GROQ_API_KEY` | â€” | API key Groq (wajib untuk `.ai`) |
 | `GROQ_MODEL` | `openai/gpt-oss-20b` | Model Groq (cek [daftar model](https://console.groq.com/docs/models); bot memperingatkan di log saat start jika model tidak tersedia) |
 | `AI_TIMEOUT_MS` | `20000` | Batas waktu satu panggilan Groq (ms) |
-| `TIKTOK_API_URL` | `https://tikwm.com/api/` | URL API TikWM untuk fitur unduh TikTok |
 | `TIKTOK_RATE_LIMIT_MAX` | `2` | Maks `.tiktok` per pengirim per window |
 | `TIKTOK_RATE_LIMIT_WINDOW_MS` | `20000` | Durasi window rate limit TikTok (ms) |
 | `TIKTOK_MAX_VIDEO_MB` | `16` | Batas ukuran video yang dikirim (MB) |
