@@ -15,11 +15,12 @@
     "@napi-rs/canvas": "^0.1.100",
     "@whiskeysockets/baileys": "7.0.0-rc14",
     "dotenv": "^16.6.1",
+    "link-preview-js": "^4.0.4",
     "node-webpmux": "^3.2.1",
     "pino": "^10.4.0",
     "protobufjs": "^7.6.6",
     "qrcode-terminal": "^0.12.0",
-    "sharp": "^0.34.5"
+    "sharp": "^0.35.6"
   },
   "engines": {
     "node": ">=20"

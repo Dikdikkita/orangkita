@@ -15,15 +15,23 @@ Bot WhatsApp berbasis Node.js dengan [Baileys](https://github.com/WhiskeySockets
 | `.sticker flip` | Stiker di-mirror horizontal |
 | `.soundsticker` / `.ss` | Video menjadi stiker animasi yang memiliki suara |
 | `.brat TEXT` | Stiker teks gaya brat (teks besar di atas latar putih) |
-| `.tiktok URL` / `.tt URL` | Unduh video (bersuara) atau slideshow TikTok tanpa watermark |
-| `.tiktok mp3 URL` / `.ttmp3 URL` | Unduh audio TikTok sebagai MP3 |
+| `.vid URL` | Unduh video TikTok, YouTube, atau Instagram |
+| `.vid mp3 URL` | Unduh audio MP3 dari TikTok, YouTube, atau Instagram |
 | `.ai QUESTION` | Tanya Ambatron (maks. 1000 karakter) |
 
 > **Cara pakai `.sticker`:** Kirim gambar dengan caption `.sticker`, atau balas pesan yang berisi gambar dengan `.sticker`. Nama perintah dan efek memakai bahasa Inggris (`round`, `bw`, `flip`); nama lama seperti `.stiker` atau `bulat`/`hitam`/`balik` tidak lagi dikenali.
 >
 > **Cara pakai `.soundsticker`:** Kirim video dengan caption `.soundsticker`, atau balas video dengan perintah tersebut. Video harus memiliki audio; proses akan memakai hingga 10 detik pertama. Fitur ini mengirim format Sound Sticker WhatsApp (bukan dua pesan terpisah). Audio dan animasi dibatasi sekitar 10 detik; video tanpa track audio ditolak.
 >
-> **Cara pakai `.tiktok`:** Kirim `.tiktok` diikuti tautan, atau balas pesan yang berisi tautan TikTok. Slideshow dikirim sebagai foto; video dikirim tanpa watermark (via tikwm). Setiap video diperiksa dengan `ffprobe`: jika sumbernya tanpa suara, bot mencoba sumber lain (HD), lalu menempelkan audio dari musik postingan dengan `ffmpeg` (video tidak di-encode ulang). Jika `ffprobe` tidak terpasang, pemeriksaan dilewati dan video dikirim apa adanya.
+> **Cara pakai `.vid`:**
+> Kirim `.vid` diikuti tautan TikTok, YouTube, atau Instagram.
+> Bot akan mendeteksi platform secara otomatis.
+>
+> TikTok menggunakan TikWM API, sedangkan YouTube dan Instagram
+> menggunakan yt-dlp.
+>
+> Tambahkan `mp3` setelah perintah untuk mengunduh audio.
+> Konten harus dapat diakses secara publik.
 >
 > Perintah harus berupa satu kata utuh: `.airport` atau `.bratwurst` **tidak** memicu `.ai` / `.brat`.
 
@@ -33,6 +41,8 @@ Bot WhatsApp berbasis Node.js dengan [Baileys](https://github.com/WhiskeySockets
 
 - [Node.js](https://nodejs.org/) **v20 atau lebih baru** (dibutuhkan Baileys 7)
 - `npm`
+- `yt-dlp` versi terbaru untuk mengunduh media YouTube dan Instagram.
+- `ffmpeg` untuk menggabungkan video dan audio serta mengekstrak MP3.
 - `ffmpeg` dan `ffprobe` (4.4 atau lebih baru) dengan encoder `libwebp_anim` serta `libopus` untuk `.soundsticker`; `.tiktok` juga memakai `ffmpeg`/`ffprobe` untuk memastikan video bersuara. Opsi sinkronisasi frame (`-fps_mode` / `-vsync`) dipilih otomatis sesuai versi ffmpeg
 - API key Groq untuk fitur `.ai`
 
@@ -88,7 +98,13 @@ Perilaku koneksi: bot menyambung ulang otomatis dengan jeda bertahap (3s, 6s, �
 | `SOUND_STICKER_MAX_WEBP_BYTES` | `900000` | Batas ukuran WebP animasi (byte) |
 | `SOUND_STICKER_TIMEOUT_MS` | `180000` | Batas waktu total satu `.soundsticker` (ms, minimal 10000) |
 | `HEAVY_QUEUE_MAX` | `6` | Maks tugas berat yang menunggu giliran; selebihnya dijawab "bot sibuk" |
-| `BRAT_FONT_PATH` | — | Font untuk `.brat` (isi jika server tak punya font sistem) |
+| `BRAT_FONT_PATH` | — | Font kustom untuk `.brat` (opsional; font bawaan ada di `fonts/`) |
+| `VIDEO_MAX_VIDEO_MB` | `64` | Batas unduhan video (TikTok/YouTube/Instagram) |
+| `VIDEO_INLINE_MB` | `16` | Di atas ini video dikirim sebagai dokumen |
+| `VIDEO_MAX_SECONDS` | `900` | Durasi maks. YouTube/Instagram |
+| `YT_DLP_COOKIES` | — | File cookies Netscape (jika Instagram/YouTube memblokir IP server) |
+| `YT_DLP_PROXY` | — | Proxy untuk yt-dlp |
+| `YT_DLP_PROXY_INSTAGRAM` | — | Proxy khusus Instagram (menimpa `YT_DLP_PROXY`) |
 | `RATE_LIMIT_MAX` | `3` | Maks perintah per pengirim per window |
 | `RATE_LIMIT_WINDOW_MS` | `5000` | Durasi window rate limit umum (ms) |
 | `AI_RATE_LIMIT_MAX` | `2` | Maks `.ai` per pengirim per window |
