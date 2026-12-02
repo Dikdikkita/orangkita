@@ -8,19 +8,22 @@ Bot WhatsApp berbasis Node.js dengan [Baileys](https://github.com/WhiskeySockets
 
 | Perintah | Deskripsi |
 |---|---|
-| `.menu` / `.help` | Tampilkan daftar perintah |
-| `.stiker` | Konversi gambar menjadi stiker |
-| `.stiker bulat` | Stiker dengan sudut membulat |
-| `.stiker hitam` | Stiker efek hitam putih |
-| `.stiker balik` | Stiker di-mirror horizontal |
-| `.brat TEKS` | Stiker teks gaya brat (teks besar di atas latar putih) |
-| `.tiktok` / `.tt` | Unduh video atau slideshow TikTok tanpa watermark |
-| `.tiktok mp3` / `.ttmp3` | Unduh audio TikTok sebagai MP3 |
-| `.ai PERTANYAAN` | Tanya Ambatron (maks. 1000 karakter) |
+| `.menu` / `.help` | Tampilkan daftar perintah beserta tautan video panduan |
+| `.sticker` | Konversi gambar menjadi stiker |
+| `.sticker round` | Stiker dengan sudut membulat |
+| `.sticker bw` | Stiker efek hitam putih |
+| `.sticker flip` | Stiker di-mirror horizontal |
+| `.soundsticker` / `.ss` | Video menjadi stiker animasi yang memiliki suara |
+| `.brat TEXT` | Stiker teks gaya brat (teks besar di atas latar putih) |
+| `.tiktok URL` / `.tt URL` | Unduh video (bersuara) atau slideshow TikTok tanpa watermark |
+| `.tiktok mp3 URL` / `.ttmp3 URL` | Unduh audio TikTok sebagai MP3 |
+| `.ai QUESTION` | Tanya Ambatron (maks. 1000 karakter) |
 
-> **Cara pakai `.stiker`:** Kirim gambar dengan caption `.stiker`, atau balas pesan yang berisi gambar dengan `.stiker`.
+> **Cara pakai `.sticker`:** Kirim gambar dengan caption `.sticker`, atau balas pesan yang berisi gambar dengan `.sticker`. Nama perintah dan efek memakai bahasa Inggris (`round`, `bw`, `flip`); nama lama seperti `.stiker` atau `bulat`/`hitam`/`balik` tidak lagi dikenali.
 >
-> **Cara pakai `.tiktok`:** Kirim `.tiktok` diikuti tautan, atau balas pesan yang berisi tautan TikTok. Slideshow dikirim sebagai foto; video dikirim tanpa watermark (via tikwm).
+> **Cara pakai `.soundsticker`:** Kirim video dengan caption `.soundsticker`, atau balas video dengan perintah tersebut. Video harus memiliki audio; proses akan memakai hingga 10 detik pertama. Fitur ini mengirim format Sound Sticker WhatsApp (bukan dua pesan terpisah). Audio dan animasi dibatasi sekitar 10 detik; video tanpa track audio ditolak.
+>
+> **Cara pakai `.tiktok`:** Kirim `.tiktok` diikuti tautan, atau balas pesan yang berisi tautan TikTok. Slideshow dikirim sebagai foto; video dikirim tanpa watermark (via tikwm). Setiap video diperiksa dengan `ffprobe`: jika sumbernya tanpa suara, bot mencoba sumber lain (HD), lalu menempelkan audio dari musik postingan dengan `ffmpeg` (video tidak di-encode ulang). Jika `ffprobe` tidak terpasang, pemeriksaan dilewati dan video dikirim apa adanya.
 >
 > Perintah harus berupa satu kata utuh: `.airport` atau `.bratwurst` **tidak** memicu `.ai` / `.brat`.
 
@@ -30,6 +33,7 @@ Bot WhatsApp berbasis Node.js dengan [Baileys](https://github.com/WhiskeySockets
 
 - [Node.js](https://nodejs.org/) **v20 atau lebih baru** (dibutuhkan Baileys 7)
 - `npm`
+- `ffmpeg` dan `ffprobe` (4.4 atau lebih baru) dengan encoder `libwebp_anim` serta `libopus` untuk `.soundsticker`; `.tiktok` juga memakai `ffmpeg`/`ffprobe` untuk memastikan video bersuara. Opsi sinkronisasi frame (`-fps_mode` / `-vsync`) dipilih otomatis sesuai versi ffmpeg
 - API key Groq untuk fitur `.ai`
 
 ---
@@ -37,14 +41,21 @@ Bot WhatsApp berbasis Node.js dengan [Baileys](https://github.com/WhiskeySockets
 ## Instalasi
 
 ```bash
-# 1. Clone repositori
+# 1. Instal FFmpeg (Ubuntu/Debian VPS)
+sudo apt update && sudo apt install -y ffmpeg
+
+# Pastikan encoder yang dibutuhkan tersedia
+ffmpeg -hide_banner -encoders | grep -E "libwebp_anim|libopus"
+ffprobe -version
+
+# 2. Clone repositori
 git clone <url-repo> orangkita
 cd orangkita
 
-# 2. Instal dependensi
-npm install
+# 3. Instal dependensi (sesuai package-lock.json; versi Baileys sengaja di-pin)
+npm ci
 
-# 3. Salin konfigurasi lalu isi GROQ_API_KEY
+# 4. Salin konfigurasi lalu isi GROQ_API_KEY
 cp .env.example .env
 ```
 
@@ -60,7 +71,7 @@ Saat pertama kali dijalankan, QR code akan muncul di terminal. Pindai menggunaka
 
 Sesi disimpan di folder `auth_info/` sehingga tidak perlu scan ulang. Untuk produksi, jalankan di bawah process manager (mis. `pm2`) agar otomatis hidup kembali.
 
-Perilaku koneksi: bot menyambung ulang otomatis dengan jeda bertahap (3s, 6s, … maks. 30s). Proses berhenti dengan kode 1 hanya jika sesi **keluar** (logged out) atau **digantikan** instans lain; keduanya perlu tindakan manual.
+Perilaku koneksi: bot menyambung ulang otomatis dengan jeda bertahap (3s, 6s, … maks. 30s). Jika proses penyambungan itu sendiri gagal (mis. folder sesi tidak terbaca), percobaan dijadwalkan ulang dengan backoff yang sama. Proses berhenti dengan kode 1 hanya jika sesi **keluar** (logged out) atau **digantikan** instans lain; keduanya perlu tindakan manual.
 
 ---
 
@@ -72,13 +83,18 @@ Perilaku koneksi: bot menyambung ulang otomatis dengan jeda bertahap (3s, 6s, �
 | `LOG_LEVEL` | `warn` | Level log Baileys/pino |
 | `STICKER_PACK` | `OrangKita` | Nama pack stiker |
 | `STICKER_AUTHOR` | `@dika.kita.bot` | Nama author stiker |
+| `SOUND_STICKER_MAX_VIDEO_MB` | `20` | Batas ukuran video input sound sticker (MB) |
+| `SOUND_STICKER_MAX_SECONDS` | `10` | Durasi maksimum animasi (detik; maksimum 10) |
+| `SOUND_STICKER_MAX_WEBP_BYTES` | `900000` | Batas ukuran WebP animasi (byte) |
+| `SOUND_STICKER_TIMEOUT_MS` | `180000` | Batas waktu total satu `.soundsticker` (ms, minimal 10000) |
+| `HEAVY_QUEUE_MAX` | `6` | Maks tugas berat yang menunggu giliran; selebihnya dijawab "bot sibuk" |
 | `BRAT_FONT_PATH` | — | Font untuk `.brat` (isi jika server tak punya font sistem) |
 | `RATE_LIMIT_MAX` | `3` | Maks perintah per pengirim per window |
 | `RATE_LIMIT_WINDOW_MS` | `5000` | Durasi window rate limit umum (ms) |
 | `AI_RATE_LIMIT_MAX` | `2` | Maks `.ai` per pengirim per window |
 | `AI_RATE_LIMIT_WINDOW_MS` | `30000` | Durasi window rate limit `.ai` (ms) |
 | `ALLOW_GROUPS` | `true` | `false` = abaikan semua grup |
-| `ALLOWED_CHATS` | — | Daftar JID (pisahkan koma); kosong = semua chat |
+| `ALLOWED_CHATS` | — | Daftar JID (pisahkan koma); kosong = semua chat. Chat pribadi `@lid` cocok lewat nomor aslinya |
 | `GROQ_API_KEY` | — | API key Groq (wajib untuk `.ai`) |
 | `GROQ_MODEL` | `openai/gpt-oss-20b` | Model Groq (cek [daftar model](https://console.groq.com/docs/models); bot memperingatkan di log saat start jika model tidak tersedia) |
 | `AI_TIMEOUT_MS` | `20000` | Batas waktu satu panggilan Groq (ms) |
@@ -97,13 +113,14 @@ Rate limit dihitung **per pengirim** (di grup: per anggota, bukan per grup).
 orangkita/
 ├── index.js            # Entry point — koneksi WhatsApp & reconnect
 ├── lib/
-│   ├── handler.js      # Parsing perintah, rate limit, balasan
+│   ├── handler.js      # Parsing perintah, rate limit, antrean, balasan
 │   ├── ai.js           # Klien Groq: retry, timeout, circuit breaker
 │   ├── persona.js      # Persona Ambatron & pemformat jawaban
 │   ├── sticker.js      # Pemrosesan gambar & teks (sharp + @napi-rs/canvas)
-│   ├── tiktok.js       # Unduh TikTok tanpa watermark (tikwm)
+│   ├── sound-sticker.js # Konversi video + audio dan patch protobuf runtime
+│   ├── tiktok.js       # Unduh TikTok tanpa watermark (tikwm), koneksi dijaga SSRF
 │   └── util.js         # UserError, rate limiter, semaphore, parseCommand
-├── test/tiktok.test.js # Tes parser & fallback API TikTok
+├── test/               # Tes otomatis (lihat bagian Pengujian)
 ├── .env.example        # Template konfigurasi
 ├── package.json
 └── auth_info/          # Sesi WhatsApp (di-generate saat login, tidak di-commit)
@@ -117,7 +134,23 @@ orangkita/
 npm test
 ```
 
-Tes berjalan tanpa koneksi WhatsApp maupun API key asli (Groq di-mock).
+Tes berjalan tanpa koneksi WhatsApp maupun API key asli: Groq di-mock lewat `fetch` palsu, dan unduhan TikTok diuji terhadap server HTTPS lokal. Cakupannya:
+
+| File tes | Yang diuji |
+|---|---|
+| `ai.test.js` | Klien Groq: request, retry, circuit breaker, pesan error aman, pembuangan `<think>` |
+| `persona.test.js` | Persona Ambatron dan pemformat jawaban WhatsApp |
+| `util.test.js` | `parseCommand`, rate limiter, semaphore (termasuk batas antrean) |
+| `handler.test.js` | Alur perintah (`.menu` + tautan panduan, `.ai`, `.brat`, `.sticker`, `.tiktok`), rate limit, batas 10 MB |
+| `handler-allowlist.test.js` | `ALLOWED_CHATS`, termasuk chat `@lid` |
+| `sticker.test.js` | Hasil WebP, batas ukuran/resolusi, EXIF stiker |
+| `tiktok.test.js` | Parser tautan, daftar host, normalisasi respons tikwm |
+| `tiktok-audio.test.js` | Video TikTok harus bersuara: pemilihan sumber, penempelan audio, fallback (termasuk ffmpeg asli) |
+| `tiktok-transport.test.js` | Lookup DNS terjaga (anti-SSRF/rebinding) dan unduhan HTTPS |
+| `sound-sticker.test.js` | Round-trip patch protobuf sound sticker |
+| `ffmpeg-version.test.js` | Deteksi versi ffmpeg untuk opsi sinkronisasi frame |
+
+Alur `.soundsticker` penuh (ffmpeg + unggah ke WhatsApp) tidak diuji otomatis karena butuh ffmpeg dan koneksi WhatsApp asli.
 
 ---
 
@@ -125,10 +158,12 @@ Tes berjalan tanpa koneksi WhatsApp maupun API key asli (Groq di-mock).
 
 | Paket | Kegunaan |
 |---|---|
-| `@whiskeysockets/baileys` | WhatsApp Web API |
+| `@whiskeysockets/baileys` | WhatsApp Web API (versi di-pin; patch sound sticker bergantung pada skema protobuf-nya) |
+| `protobufjs` | Encode/decode protobuf untuk patch sound sticker |
 | `sharp` | Pemrosesan gambar (resize, efek, WebP) |
 | `@napi-rs/canvas` | Render teks ke gambar (stiker brat) |
 | `node-webpmux` | Inject metadata EXIF ke stiker |
+| `ffmpeg` / `ffprobe` | Konversi video ke animated WebP dan audio OGG/Opus untuk Sound Sticker; memastikan video TikTok bersuara |
 | `dotenv` | Konfigurasi via file `.env` |
 
 ---

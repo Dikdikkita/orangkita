@@ -53,7 +53,8 @@ describe('parseTiktokArgs', () => {
       mode: 'mp3',
       url: 'https://vt.tiktok.com/abc/',
     });
-    assert.equal(parseTiktokArgs('musik').mode, 'mp3');
+    assert.equal(parseTiktokArgs('audio').mode, 'mp3');
+    assert.equal(parseTiktokArgs('musik').mode, 'auto', 'kata "musik" bukan lagi argumen perintah');
   });
 });
 

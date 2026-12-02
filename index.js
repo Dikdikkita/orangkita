@@ -3,6 +3,7 @@ import 'dotenv/config';
 import makeWASocket, {
   useMultiFileAuthState,
   DisconnectReason,
+  fetchLatestWaWebVersion,
 } from '@whiskeysockets/baileys';
 
 import pino from 'pino';
@@ -38,10 +39,28 @@ const MAX_RECONNECT_DELAY_MS = 30_000;
 let reconnectTimer;
 let reconnectCount = 0;
 
+/**
+ * Jadwalkan startBot() dengan jeda tertentu. Jika startBot() sendiri gagal (mis. folder sesi
+ * tidak terbaca), percobaan dijadwalkan lagi dengan backoff; tanpa ini bot mati diam-diam.
+ */
+function scheduleStart(delay) {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => {
+    startBot().catch((error) => {
+      console.error('Gagal memulai/menyambung ulang:', error);
+      reconnectCount++;
+      scheduleStart(Math.min(3000 * 2 ** (reconnectCount - 1), MAX_RECONNECT_DELAY_MS));
+    });
+  }, delay);
+}
+
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  const { version: waVersion } = await fetchLatestWaWebVersion();
+  console.log('📱 WhatsApp Web version:', waVersion);
 
   const sock = makeWASocket({
+    version: waVersion,
     auth: state,
     logger,
     markOnlineOnConnect: false,
@@ -99,10 +118,7 @@ async function startBot() {
     const reason = lastDisconnect?.error?.message ?? 'tidak diketahui';
     console.log(`🔄 Koneksi terputus (${reason}). Reconnect dalam ${delay / 1000}s (percobaan ke-${reconnectCount})...`);
 
-    clearTimeout(reconnectTimer);
-    reconnectTimer = setTimeout(() => {
-      startBot().catch((error) => console.error('Gagal memulai ulang:', error));
-    }, delay);
+    scheduleStart(delay);
   });
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
@@ -117,4 +133,4 @@ async function startBot() {
   });
 }
 
-startBot().catch(console.error);
+scheduleStart(0);
