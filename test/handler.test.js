@@ -92,6 +92,31 @@ describe('handleMessage', () => {
     assert.match(texts(sock)[0], /https:\/\/youtu\.be\/Qgkq2iOzYzI/);
   });
 
+  it('.menu: video panduan paling atas; Instagram dan portofolio paling bawah', async () => {
+    const sock = makeSock();
+
+    await handleMessage(sock, text(newSender(), '.menu'));
+
+    const lines = texts(sock)[0].split('\n');
+
+    assert.match(lines[0], /youtu\.be\/Qgkq2iOzYzI/);
+    assert.match(lines.at(-2), /instagram\.com\/dika\.kita\//);
+    assert.match(lines.at(-1), /dikakita\.my\.id/);
+  });
+
+  it('.start, .help, dan .menu menampilkan menu yang sama', async () => {
+    const out = [];
+
+    for (const cmd of ['.menu', '.help', '.start']) {
+      const sock = makeSock();
+      await handleMessage(sock, text(newSender(), cmd));
+      out.push(texts(sock)[0]);
+    }
+
+    assert.equal(out[0], out[1]);
+    assert.equal(out[0], out[2]);
+  });
+
   it('perintah memakai bahasa Inggris: .sticker berlaku, nama lama diabaikan', async () => {
     const sock = makeSock();
     const sender = newSender();

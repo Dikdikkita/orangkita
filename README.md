@@ -8,7 +8,7 @@ Bot WhatsApp berbasis Node.js dengan [Baileys](https://github.com/WhiskeySockets
 
 | Perintah | Deskripsi |
 |---|---|
-| `.menu` / `.help` | Tampilkan daftar perintah beserta tautan video panduan |
+| `.menu` / `.help` / `.start` | Tampilkan daftar perintah, video panduan, Instagram, dan portofolio |
 | `.sticker` | Konversi gambar menjadi stiker |
 | `.sticker round` | Stiker dengan sudut membulat |
 | `.sticker bw` | Stiker efek hitam putih |
