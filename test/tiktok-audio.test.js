@@ -107,16 +107,32 @@ describe('fetchTiktokMedia — video harus bersuara', () => {
     assert.ok(result.buffer.equals(SILENT_A));
   });
 
+  // Batas diberikan eksplisit lewat deps agar test tidak bergantung pada env/default
+  // (default produksi 64 MB; video > VIDEO_INLINE_MB dikirim sebagai dokumen).
+  const LIMIT = 16 * 1024 * 1024;
+
   it('hasil gabungan melebihi batas ukuran → ditolak dengan pesan jelas', async () => {
     await assert.rejects(
       fetchTiktokMedia(URL_POST, 'auto', {
         ...base,
+        maxVideoBytes: LIMIT,
         fetchJson: api({ play, music }),
         request: route({ [play]: SILENT_A, [music]: MP3 }),
-        addAudio: async () => Buffer.alloc(17 * 1024 * 1024),
+        addAudio: async () => Buffer.alloc(LIMIT + 1),
       }),
       (error) => error instanceof UserError && /terlalu besar/.test(error.message),
     );
+  });
+
+  it('hasil gabungan tepat di batas ukuran → masih diterima', async () => {
+    const result = await fetchTiktokMedia(URL_POST, 'auto', {
+      ...base,
+      maxVideoBytes: LIMIT,
+      fetchJson: api({ play, music }),
+      request: route({ [play]: SILENT_A, [music]: MP3 }),
+      addAudio: async () => Buffer.alloc(LIMIT),
+    });
+    assert.equal(result.buffer.length, LIMIT);
   });
 
   it('ffprobe tidak bisa memastikan (null) → dianggap bersuara, tanpa mux', async () => {

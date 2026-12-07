@@ -3,7 +3,6 @@ import 'dotenv/config';
 import makeWASocket, {
   useMultiFileAuthState,
   DisconnectReason,
-  fetchLatestWaWebVersion,
 } from '@whiskeysockets/baileys';
 
 import pino from 'pino';
@@ -11,6 +10,7 @@ import qrcode from 'qrcode-terminal';
 
 import { handleMessage } from './lib/handler.js';
 import { checkModel } from './lib/ai.js';
+import { resolveWaVersion } from './lib/wa-version.js';
 
 // ---------------------------------------------------------------------------
 // Konfigurasi
@@ -35,6 +35,10 @@ process.on('unhandledRejection', (reason) => {
 // ---------------------------------------------------------------------------
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
+// 405 = WhatsApp menolak versi klien. Mencoba tiap 30 dtk tidak membantu dan hanya membebani;
+// perpanjang jedanya, tapi tetap coba lagi karena versi live bisa pulih sendiri.
+const MAX_VERSION_REJECTED_DELAY_MS = 300_000;
+const HTTP_VERSION_REJECTED = 405;
 
 let reconnectTimer;
 let reconnectCount = 0;
@@ -56,8 +60,15 @@ function scheduleStart(delay) {
 
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  const { version: waVersion } = await fetchLatestWaWebVersion();
-  console.log('📱 WhatsApp Web version:', waVersion);
+  const { version: waVersion, source, reason: versionReason } = await resolveWaVersion();
+  console.log(`📱 WhatsApp Web version: ${waVersion.join('.')} (${source})`);
+  if (source === 'fallback') {
+    console.warn(
+      `⚠️  Gagal mengambil versi WA Web terbaru (${versionReason}). Memakai versi bawaan Baileys, ` +
+      'yang bisa ditolak WhatsApp dengan 405. Cek akses ke web.whatsapp.com dari server ' +
+      'atau set WA_VERSION=2.3000.<revisi> di .env.',
+    );
+  }
 
   const sock = makeWASocket({
     version: waVersion,
@@ -112,7 +123,16 @@ async function startBot() {
 
     if (status !== DisconnectReason.restartRequired) {
       reconnectCount++;
-      delay = Math.min(3000 * 2 ** (reconnectCount - 1), MAX_RECONNECT_DELAY_MS);
+      const cap = status === HTTP_VERSION_REJECTED ? MAX_VERSION_REJECTED_DELAY_MS : MAX_RECONNECT_DELAY_MS;
+      delay = Math.min(3000 * 2 ** (reconnectCount - 1), cap);
+    }
+
+    if (status === HTTP_VERSION_REJECTED && reconnectCount === 3) {
+      console.error(
+        `❌ WhatsApp menolak koneksi dengan 405 (versi klien ${waVersion.join('.')}, sumber: ${source}). ` +
+        'Sesi di auth_info/ TIDAK rusak — jangan dihapus. Perbarui @whiskeysockets/baileys ' +
+        'atau set WA_VERSION di .env; jeda reconnect kini diperpanjang.',
+      );
     }
 
     const reason = lastDisconnect?.error?.message ?? 'tidak diketahui';

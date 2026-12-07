@@ -102,6 +102,7 @@ Perilaku koneksi: bot menyambung ulang otomatis dengan jeda bertahap (3s, 6s, â€
 | `VIDEO_MAX_VIDEO_MB` | `64` | Batas unduhan video (TikTok/YouTube/Instagram) |
 | `VIDEO_INLINE_MB` | `16` | Di atas ini video dikirim sebagai dokumen |
 | `VIDEO_MAX_SECONDS` | `900` | Durasi maks. YouTube/Instagram |
+| `WA_VERSION` | _(otomatis)_ | Paksa versi WA Web, mis. `2.3000.1056616254`; berguna jika bot kena 405 dan server tak bisa mengakses web.whatsapp.com |
 | `YT_DLP_COOKIES` | â€” | File cookies Netscape (jika Instagram/YouTube memblokir IP server) |
 | `YT_DLP_PROXY` | â€” | Proxy untuk yt-dlp |
 | `YT_DLP_PROXY_INSTAGRAM` | â€” | Proxy khusus Instagram (menimpa `YT_DLP_PROXY`) |
@@ -116,7 +117,7 @@ Perilaku koneksi: bot menyambung ulang otomatis dengan jeda bertahap (3s, 6s, â€
 | `AI_TIMEOUT_MS` | `20000` | Batas waktu satu panggilan Groq (ms) |
 | `TIKTOK_RATE_LIMIT_MAX` | `2` | Maks `.tiktok` per pengirim per window |
 | `TIKTOK_RATE_LIMIT_WINDOW_MS` | `20000` | Durasi window rate limit TikTok (ms) |
-| `TIKTOK_MAX_VIDEO_MB` | `16` | Batas ukuran video yang dikirim (MB) |
+| `TIKTOK_MAX_VIDEO_MB` | `VIDEO_MAX_VIDEO_MB` (64) | Batas ukuran video TikTok (MB); di atas `VIDEO_INLINE_MB` dikirim sebagai dokumen |
 | `TIKTOK_MAX_AUDIO_MB` | `10` | Batas ukuran audio yang dikirim (MB) |
 
 Rate limit dihitung **per pengirim** (di grup: per anggota, bukan per grup).
